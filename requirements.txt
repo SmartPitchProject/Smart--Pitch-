@@ -9,3 +9,4 @@ matplotlib>=3.7
 setuptools<81
 torch==2.5.1
 torchvision==0.20.1
+pyarrow==19.0.1
