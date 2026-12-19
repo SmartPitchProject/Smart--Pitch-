@@ -1,18 +1,26 @@
 # Smart Pitch — AI Football Analytics
 
-A Streamlit web application starter for the Smart Pitch project.
+Streamlit interface for the original Smart Pitch Google Colab analytics notebook.
 
-## Features in this first web version
-- Upload a football video from a phone or computer.
-- YOLOv8 person detection.
-- Deep SORT temporary player tracking IDs.
-- Exploratory K-Means team-colour grouping.
-- Annotated MP4 output.
-- Player tracking log and player summary CSV files.
-- Image-space position-density heatmap.
-- ZIP download of generated results.
+## Analysis pipeline
+
+The Streamlit app delegates match analysis to `colab_engine.py`, ported from
+`SmartPitch CODE.ipynb`. It retains the notebook's processing flow and default
+settings:
+
+- YOLOv8m tiled detection over the calibrated pitch area (1280 px tiles, 0.25 confidence).
+- DeepSORT with the notebook's custom HSV torso appearance embeddings.
+- Team assignment from LAB jersey colours using KMeans.
+- Optional EasyOCR shirt-number recognition, with the notebook's minimum player height.
+- Tracklet stitching and shirt-number identity resolution.
+- Perspective mapping into pitch coordinates in metres.
+- Player distance, speed, coverage and sprint metrics.
+- Individual and team heatmaps, ControlZone, territory timeline, team shape and defensive-line estimates.
+- Original annotated-video layout: player labels on the match, the tracked-player badge at top-left, and the tactical mini-pitch centered along the bottom.
+- PDF report, CSV exports and SQLite database.
 
 ## Run locally
+
 Python 3.10 or 3.11 is recommended.
 
 ```bash
@@ -21,18 +29,16 @@ streamlit run app.py
 ```
 
 ## Deploy on Streamlit Community Cloud
-1. Create a public GitHub repository named `Smart-Pitch`.
-2. Upload `app.py`, `requirements.txt`, and `README.md` to the repository root.
-3. Open Streamlit Community Cloud and connect your GitHub account.
-4. Create an app, select this repository, branch `main`, and main file `app.py`.
-5. Deploy. The public app URL can be opened on mobile and desktop.
 
-## Important technical notes
-- The first model run downloads the selected pretrained Ultralytics weights.
-- `yolov8n.pt` is the recommended initial model for cloud deployment; `yolov8m.pt` is heavier.
-- The current web starter does not yet reproduce every calculation from the original Colab notebook.
-- Track IDs are anonymous temporary identities, not confirmed shirt numbers or real player identities.
-- Team assignment is an appearance-based estimate.
-- The current movement measure is in image pixels. Do not interpret it as metres, speed, or sprint distance.
-- Accurate pitch coordinates and physical metrics require reliable pitch calibration and validation.
-- This application is an initial deployable web MVP; authentication, persistent match history, OCR, PDF reporting, and full calibrated tactical analytics are future integration tasks.
+Deploy branch `main`, with `app.py` as the main file.
+
+The first run downloads model weights and initializes EasyOCR. CPU-only hosting can
+be substantially slower than a GPU-backed Colab runtime. Different hardware,
+library versions, detector runtime and video codecs can cause small differences
+in detections and track identities; exact numeric equality across different
+runtimes is not guaranteed.
+
+## Reference
+
+`SmartPitch CODE.ipynb` is the original Colab notebook. Keep its settings and
+processing functions aligned with `colab_engine.py` when making future changes.
