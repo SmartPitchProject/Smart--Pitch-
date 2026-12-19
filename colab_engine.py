@@ -230,27 +230,8 @@ def jersey_color(frame, box):
     return lab.mean(axis=0)
 
 
-def _ensure_deep_sort_installed_without_opencv():
-    """Install DeepSORT package code only, using the already-installed headless cv2."""
-    try:
-        import deep_sort_realtime  # noqa: F401
-        return
-    except ModuleNotFoundError as exc:
-        if exc.name != "deep_sort_realtime":
-            raise
-
-    print("Installing DeepSORT without its duplicate opencv-python dependency...")
-    subprocess.run(
-        [sys.executable, "-m", "pip", "install", "--no-deps", "deep-sort-realtime==1.3.2"],
-        check=True,
-    )
-    import importlib
-    importlib.invalidate_caches()
-
-
 class PlayerTracker:
     def __init__(self):
-        _ensure_deep_sort_installed_without_opencv()
         from deep_sort_realtime.deepsort_tracker import DeepSort
         self.ds = DeepSort(max_age=40, n_init=2, max_cosine_distance=0.4, nms_max_overlap=1.0, embedder=None,
                            max_iou_distance=0.9, gating_only_position=True)
@@ -264,24 +245,6 @@ class PlayerTracker:
                 l, tp, r, b = t.to_ltrb()
                 out.append((int(t.track_id), float(l), float(tp), float(r), float(b)))
         return out
-
-
-def _ensure_easyocr_installed_without_opencv():
-    """Install EasyOCR code only; OpenCV is supplied by the single opencv-python wheel."""
-    try:
-        import easyocr  # noqa: F401
-        return
-    except ModuleNotFoundError as exc:
-        if exc.name != "easyocr":
-            raise
-
-    print("Installing EasyOCR without its duplicate OpenCV wheel...")
-    subprocess.run(
-        [sys.executable, "-m", "pip", "install", "--no-deps", "easyocr==1.7.2"],
-        check=True,
-    )
-    import importlib
-    importlib.invalidate_caches()
 
 
 class JerseyReader:
