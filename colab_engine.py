@@ -19,18 +19,6 @@ import os, sys, math, time, json, base64, sqlite3, subprocess, random
 from collections import Counter
 
 
-def ensure_deps():
-    need = []
-    for mod, pkg in [("ultralytics", "ultralytics"), ("deep_sort_realtime", "deep-sort-realtime"),
-                     ("imageio_ffmpeg", "imageio-ffmpeg")] + ([("easyocr", "easyocr")] if JERSEY_OCR else []):
-        try:
-            __import__(mod)
-        except ImportError:
-            need.append(pkg)
-    if need:
-        print("Installing:", ", ".join(need), "...")
-        subprocess.run([sys.executable, "-m", "pip", "install", "-q", *need], check=True)
-
 
 import numpy as np
 import pandas as pd
@@ -731,7 +719,6 @@ def run_colab_pipeline(video, corners, size, output_dir, seconds=None,
     ocr = None
     if JERSEY_OCR:
         try:
-            _ensure_easyocr_installed_without_opencv()
             ocr = JerseyReader()
             print("Shirt-number reader ready.")
         except Exception as exc:
