@@ -369,9 +369,9 @@ def get_job_file(job_id: str, filename: str, request: Request) -> FileResponse:
 
 @app.function(
     image=api_image,
-    timeout=60 * 10,
+    timeout=60 * 60,
     scaledown_window=300,
-    max_containers=5,
+    max_containers=1,
     volumes={UPLOAD_ROOT: upload_volume, RESULTS_ROOT: results_volume},
     secrets=[modal.Secret.from_name("smart-pitch-auth")],
 )
