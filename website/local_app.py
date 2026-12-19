@@ -11,10 +11,11 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
+import mimetypes
 from typing import Any
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import HTMLResponse, StreamingResponse
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB_DIR = Path(__file__).resolve().parent
@@ -123,7 +124,6 @@ def run_analysis(job_id: str, input_path: str, config: dict[str, Any]) -> None:
             "team_b_heatmap": result.get("team_b_heatmap"),
             "controlzone_map": result.get("controlzone_image"),
             "territory_timeline": result.get("timeline"),
-            "results_zip": result.get("zip"),
         }
         available: dict[str, str] = {}
         for key, value in artifact_paths.items():
@@ -273,14 +273,13 @@ async def create_analysis(
 
 
 def rebuild_saved_visuals(output_dir: Path, field_length: float = 105.0, field_width: float = 68.0) -> None:
-    """Recreate missing pitch images and the ZIP from the saved SQLite tracking data; never rerun detection."""
+    """Recreate missing pitch images from saved SQLite tracking data; never rerun detection."""
     database_path = output_dir / "smartpitch.db"
     if not database_path.is_file():
         return
 
     try:
         import sqlite3
-        import zipfile
         import numpy as np
         import pandas as pd
         import matplotlib.pyplot as plt
@@ -373,21 +372,6 @@ def rebuild_saved_visuals(output_dir: Path, field_length: float = 105.0, field_w
                 figure.savefig(path, dpi=150, facecolor=figure.get_facecolor(), bbox_inches="tight")
                 plt.close(figure)
 
-        zip_path = output_dir / "Smart_Pitch_Colab_Results.zip"
-        if not zip_path.is_file():
-            included = [
-                "annotated.mp4", "report.pdf", "player_metrics.csv", "tracking_log.csv",
-                "smartpitch.db", "team_a_heatmap.png", "team_b_heatmap.png",
-                "controlzone.png", "territory_timeline.png",
-            ]
-            included.extend(
-                f"player_heatmap_{rank}.png" for rank in range(1, 7)
-            )
-            with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
-                for filename in included:
-                    file_path = output_dir / filename
-                    if file_path.is_file():
-                        archive.write(file_path, arcname=filename)
     except Exception as exc:
         # Missing optional images must never make the already-saved core results unavailable.
         print(f"Could not rebuild optional Smart Pitch visuals: {type(exc).__name__}: {exc}", flush=True)
@@ -416,7 +400,6 @@ def recover_saved_job(job_id: str, existing: dict[str, Any] | None = None) -> di
         "team_b_heatmap": "team_b_heatmap.png",
         "controlzone_map": "controlzone.png",
         "territory_timeline": "territory_timeline.png",
-        "results_zip": "Smart_Pitch_Colab_Results.zip",
     }
     available = {
         key: filename
@@ -424,8 +407,8 @@ def recover_saved_job(job_id: str, existing: dict[str, Any] | None = None) -> di
         if (output_dir / filename).is_file()
     }
 
-    # These four files indicate that the tracking, report and video-render stages
-    # reached their final saved outputs. A ZIP is exposed when it is present.
+    # These files indicate that the tracking, report and video-render stages
+    # reached their final saved outputs.
     required = {"annotated_video", "report_pdf", "player_metrics_csv", "tracking_log_csv"}
     if not required.issubset(available):
         return None
@@ -530,7 +513,7 @@ def get_job(job_id: str) -> dict[str, Any]:
 
 
 @app.get("/api/jobs/{job_id}/files/{filename}")
-def get_job_file(job_id: str, filename: str) -> FileResponse:
+def get_job_file(job_id: str, filename: str, inline: bool = False) -> StreamingResponse:
     if not re.fullmatch(r"[a-f0-9]{32}", job_id) or Path(filename).name != filename:
         raise HTTPException(status_code=404, detail="File not found.")
     with _jobs_lock:
@@ -540,9 +523,33 @@ def get_job_file(job_id: str, filename: str) -> FileResponse:
         allowed_files = set((record.get("artifacts") or {}).values())
     if filename not in allowed_files:
         raise HTTPException(status_code=404, detail="File not found.")
+
     path = RESULTS_ROOT / job_id / filename
     if not path.is_file():
         raise HTTPException(status_code=404, detail="File not found.")
-    return FileResponse(path, filename=filename)
+    file_size = path.stat().st_size
+    if file_size <= 0:
+        raise HTTPException(status_code=410, detail="The saved result file is empty on disk.")
+
+    def iter_file():
+        with path.open("rb") as stream:
+            while True:
+                chunk = stream.read(1024 * 1024)
+                if not chunk:
+                    break
+                yield chunk
+
+    content_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
+    disposition = "inline" if inline and Path(filename).suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"} else "attachment"
+    return StreamingResponse(
+        iter_file(),
+        media_type=content_type,
+        headers={
+            "Content-Length": str(file_size),
+            "Content-Disposition": f'{disposition}; filename="{filename}"',
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 # Disk-backed recovery: enables the UI to reopen completed results after a stale worker.
