@@ -250,51 +250,102 @@ def _team_color(team):
 
 
 def _draw_minimap(frame, active_rows, ball_point, field_length, field_width):
+    """Draw a centered tactical pitch map with the currently tracked player IDs."""
     h, w = frame.shape[:2]
-    map_w = min(320, max(210, int(w * 0.25)))
-    map_h = int(map_w * field_width / field_length)
-    map_h = min(map_h, max(120, int(h * 0.28)))
-    x0 = w - map_w - 22
-    y0 = 22
-    overlay = frame.copy()
-    cv2.rectangle(overlay, (x0 - 8, y0 - 8), (x0 + map_w + 8, y0 + map_h + 8),
-                  (8, 17, 28), -1)
-    cv2.addWeighted(overlay, 0.78, frame, 0.22, 0, frame)
 
-    # Pitch and alternating mowing stripes.
-    cv2.rectangle(frame, (x0, y0), (x0 + map_w, y0 + map_h), (48, 112, 62), -1)
-    for i in range(1, 6):
-        sx = x0 + int(i * map_w / 6)
-        cv2.line(frame, (sx, y0), (sx, y0 + map_h), (53, 120, 67), 1)
-    line = (232, 241, 235)
+    # Keep the pitch map centered, with a translucent outer panel so the match remains visible.
+    map_w = min(470, max(280, int(w * 0.34)))
+    map_h = int(round(map_w * field_width / field_length))
+    max_h = max(150, int(h * 0.34))
+    if map_h > max_h:
+        map_h = max_h
+        map_w = int(round(map_h * field_length / field_width))
+
+    x0 = (w - map_w) // 2
+    y0 = (h - map_h) // 2
+    panel = frame.copy()
+    cv2.rectangle(
+        panel,
+        (x0 - 13, y0 - 34),
+        (x0 + map_w + 13, y0 + map_h + 13),
+        (6, 15, 25),
+        -1,
+    )
+    cv2.addWeighted(panel, 0.84, frame, 0.16, 0, frame)
+
+    # Pitch surface, mowing bands and full pitch markings.
+    cv2.rectangle(frame, (x0, y0), (x0 + map_w, y0 + map_h), (42, 112, 61), -1)
+    stripe_colors = [(46, 119, 65), (39, 105, 58)]
+    for i in range(8):
+        sx1 = x0 + int(i * map_w / 8)
+        sx2 = x0 + int((i + 1) * map_w / 8)
+        cv2.rectangle(frame, (sx1, y0), (sx2, y0 + map_h),
+                      stripe_colors[i % 2], -1)
+
+    line = (235, 243, 237)
+    lw = 1
     cv2.rectangle(frame, (x0, y0), (x0 + map_w, y0 + map_h), line, 2)
-    cv2.line(frame, (x0 + map_w // 2, y0), (x0 + map_w // 2, y0 + map_h), line, 1)
+    cv2.line(frame, (x0 + map_w // 2, y0),
+             (x0 + map_w // 2, y0 + map_h), line, lw)
     center = (x0 + map_w // 2, y0 + map_h // 2)
-    cv2.circle(frame, center, max(8, int(map_h * 0.14)), line, 1)
-    box_h = int(map_h * 0.18)
+    cv2.circle(frame, center, max(8, int(map_h * 0.14)), line, lw)
+    cv2.circle(frame, center, 2, line, -1)
     box_w = int(map_w * 0.16)
-    cv2.rectangle(frame, (x0, y0 + (map_h - box_h) // 2),
-                  (x0 + box_w, y0 + (map_h + box_h) // 2), line, 1)
-    cv2.rectangle(frame, (x0 + map_w - box_w, y0 + (map_h - box_h) // 2),
-                  (x0 + map_w, y0 + (map_h + box_h) // 2), line, 1)
+    box_h = int(map_h * 0.60)
+    goal_w = int(map_w * 0.055)
+    goal_h = int(map_h * 0.28)
+    cv2.rectangle(frame, (x0, center[1] - box_h // 2),
+                  (x0 + box_w, center[1] + box_h // 2), line, lw)
+    cv2.rectangle(frame, (x0 + map_w - box_w, center[1] - box_h // 2),
+                  (x0 + map_w, center[1] + box_h // 2), line, lw)
+    cv2.rectangle(frame, (x0, center[1] - goal_h // 2),
+                  (x0 + goal_w, center[1] + goal_h // 2), line, lw)
+    cv2.rectangle(frame, (x0 + map_w - goal_w, center[1] - goal_h // 2),
+                  (x0 + map_w, center[1] + goal_h // 2), line, lw)
 
+    # Show every confirmed track in this exact frame, with the same ID as its bounding box.
     for row in active_rows:
         if not bool(row.get("on_pitch", False)):
             continue
-        px = x0 + int(np.clip(float(row["pitch_x_m"]) / field_length, 0, 1) * map_w)
-        py = y0 + int(np.clip(float(row["pitch_y_m"]) / field_width, 0, 1) * map_h)
-        cv2.circle(frame, (px, py), 4, _team_color(row["team"]), -1, cv2.LINE_AA)
-        cv2.circle(frame, (px, py), 5, (245, 245, 245), 1, cv2.LINE_AA)
+        pitch_x = float(row.get("pitch_x_m", np.nan))
+        pitch_y = float(row.get("pitch_y_m", np.nan))
+        if not np.isfinite(pitch_x) or not np.isfinite(pitch_y):
+            continue
+        px = x0 + int(np.clip(pitch_x / field_length, 0.0, 1.0) * map_w)
+        py = y0 + int(np.clip(pitch_y / field_width, 0.0, 1.0) * map_h)
+        color = _team_color(row.get("team", "Unassigned"))
+        cv2.circle(frame, (px, py), 7, color, -1, cv2.LINE_AA)
+        cv2.circle(frame, (px, py), 8, (255, 255, 255), 1, cv2.LINE_AA)
+        player_id = str(int(row["track_id"]))
+        cv2.putText(
+            frame, player_id, (px + 8, py - 6),
+            cv2.FONT_HERSHEY_SIMPLEX, 0.38, (255, 255, 255), 1, cv2.LINE_AA,
+        )
 
+    # Ball marker on the same calibrated pitch.
     if ball_point is not None:
         px, py = ball_point
         if 0 <= px <= field_length and 0 <= py <= field_width:
             bx = x0 + int(px / field_length * map_w)
             by = y0 + int(py / field_width * map_h)
-            cv2.circle(frame, (bx, by), 5, (0, 240, 255), -1, cv2.LINE_AA)
-            cv2.circle(frame, (bx, by), 8, (255, 255, 255), 1, cv2.LINE_AA)
-    cv2.putText(frame, "LIVE PITCH MAP", (x0, y0 + map_h + 21),
-                cv2.FONT_HERSHEY_SIMPLEX, 0.46, (245, 245, 245), 1, cv2.LINE_AA)
+            cv2.circle(frame, (bx, by), 6, (0, 245, 255), -1, cv2.LINE_AA)
+            cv2.circle(frame, (bx, by), 9, (255, 255, 255), 1, cv2.LINE_AA)
+
+    player_count = len({
+        int(row["track_id"]) for row in active_rows
+        if bool(row.get("on_pitch", False))
+    })
+    title = f"LIVE TACTICAL MAP  |  {player_count} PLAYERS"
+    cv2.putText(
+        frame, title, (x0, max(22, y0 - 12)),
+        cv2.FONT_HERSHEY_SIMPLEX, 0.52, (245, 248, 250), 1, cv2.LINE_AA,
+    )
+    legend_y = min(h - 10, y0 + map_h + 30)
+    cv2.circle(frame, (x0 + 8, legend_y - 4), 4, (0, 245, 255), -1, cv2.LINE_AA)
+    cv2.putText(
+        frame, "BALL", (x0 + 18, legend_y),
+        cv2.FONT_HERSHEY_SIMPLEX, 0.36, (245, 248, 250), 1, cv2.LINE_AA,
+    )
 
 
 def _transcode_h264(source_path, output_path):
