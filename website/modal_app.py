@@ -211,7 +211,9 @@ web_app = FastAPI(title="Smart Pitch", version="1.0.0")
 
 def authorize(request: Request) -> None:
     expected = os.environ.get("SMARTPITCH_ACCESS_TOKEN", "").strip()
-    if expected and request.headers.get("x-smartpitch-key", "") != expected:
+    if not expected:
+        raise HTTPException(status_code=503, detail="Workspace access key is not configured.")
+    if request.headers.get("x-smartpitch-key", "") != expected:
         raise HTTPException(status_code=401, detail="Invalid access key.")
 
 
@@ -223,7 +225,12 @@ def home() -> HTMLResponse:
 
 @web_app.get("/api/health")
 def health() -> dict[str, Any]:
-    return {"status": "ok", "service": "smart-pitch", "gpu_jobs": "enabled"}
+    return {
+        "status": "ok",
+        "service": "smart-pitch",
+        "gpu_jobs": "enabled",
+        "access_key_configured": bool(os.environ.get("SMARTPITCH_ACCESS_TOKEN", "").strip()),
+    }
 
 
 @web_app.post("/api/analyze")
