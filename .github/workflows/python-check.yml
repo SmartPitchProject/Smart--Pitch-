@@ -15,4 +15,4 @@ jobs:
         with:
           python-version: "3.11"
       - name: Compile application modules
-        run: python -m py_compile app.py tracking_engine.py
+        run: python -m py_compile app.py tracking_engine.py colab_engine.py
