@@ -29,6 +29,11 @@ st.markdown("""
 st.markdown('<div class="hero"><h1>SMART PITCH</h1><p>AI Football Analytics · Calibrated player tracking and tactical insights</p></div>', unsafe_allow_html=True)
 st.write("")
 
+# Clear results created by the previous MVP tracker after switching to the Colab engine.
+if st.session_state.get("pipeline_version") != "colab-engine-v1":
+    st.session_state["pipeline_version"] = "colab-engine-v1"
+    st.session_state["results"] = None
+
 @st.cache_resource(show_spinner=False)
 def load_yolo_model(model_name):
     return YOLO(model_name)
