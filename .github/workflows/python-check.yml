@@ -17,8 +17,7 @@ jobs:
       - name: Compile application modules
         run: python -m py_compile app.py tracking_engine.py colab_engine.py
 
-      - name: OpenCV import smoke test
+      - name: Headless OpenCV import smoke test
         run: |
-          sudo apt-get update && sudo apt-get install -y libgl1 libglib2.0-0
-          python -m pip install --only-binary=:all: numpy==1.26.4 opencv-python==4.11.0.86
-          python -c "import cv2, numpy; print('OpenCV', cv2.__version__, 'NumPy', numpy.__version__)"
+          python -m pip install --only-binary=:all: numpy==1.26.4 opencv-python-headless==4.11.0.86
+          python -c "import cv2, numpy; print('Headless OpenCV', cv2.__version__, 'NumPy', numpy.__version__)"
