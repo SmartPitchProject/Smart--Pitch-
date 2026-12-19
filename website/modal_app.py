@@ -361,6 +361,7 @@ def get_job_file(job_id: str, filename: str, request: Request) -> FileResponse:
     scaledown_window=300,
     max_containers=5,
     volumes={DATA_ROOT: data_volume},
+    secrets=[modal.Secret.from_name("smart-pitch-auth")],
 )
 @modal.asgi_app()
 def web() -> FastAPI:
