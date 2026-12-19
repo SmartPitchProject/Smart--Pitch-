@@ -79,8 +79,6 @@ def update_job(job_id: str, **changes: Any) -> None:
     volumes={DATA_ROOT: data_volume},
 )
 def analysis_worker(job_id: str, input_path: str, config: dict[str, Any]) -> None:
-    import colab_engine
-
     started = utc_now()
     data_volume.reload()
     output_dir = f"{DATA_ROOT}/results/{job_id}"
@@ -103,10 +101,14 @@ def analysis_worker(job_id: str, input_path: str, config: dict[str, Any]) -> Non
             progress=min(88, 8 + int(percent * 0.80)),
             current_frame=int(processed),
             total_frames=int(total),
+            elapsed_seconds=round(worker_time.monotonic() - analysis_clock, 1),
             message=f"Detecting and tracking players: {processed}/{total} frames.",
         )
 
     try:
+        import colab_engine
+        import time as worker_time
+        analysis_clock = worker_time.monotonic()
         update_job(
             job_id,
             stage="detect_track",
