@@ -1,3 +1,4 @@
+--no-deps
 streamlit>=1.36,<2
 streamlit-image-coordinates>=0.2.1
 ultralytics-opencv-headless==8.4.246
@@ -20,3 +21,5 @@ PyYAML>=6.0
 scikit-image>=0.21
 Shapely>=2.0
 pyclipper>=1.3.0
+deep-sort-realtime==1.3.2
+easyocr==1.7.2
