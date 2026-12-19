@@ -7,7 +7,7 @@ from pathlib import Path
 from sklearn.cluster import KMeans
 from ultralytics import YOLO
 from deep_sort_realtime.deepsort_tracker import DeepSort
-from tracking_engine import detect_and_track_video, render_annotated_video
+import colab_engine
 from streamlit_image_coordinates import streamlit_image_coordinates
 import matplotlib.pyplot as plt
 from matplotlib.patches import Rectangle, Circle
@@ -213,87 +213,20 @@ def create_pitch_heatmap(df, field_length, field_width, output_path):
 def run_analysis(video_path, model_name, confidence, max_seconds, frame_stride,
                  matrix, field_length, field_width, sprint_threshold, tmpdir,
                  calibration_points, progress_bar=None):
-    info = get_video_info(video_path)
-    if not info:
-        raise RuntimeError("تعذر قراءة الفيديو.")
-
-    model = load_yolo_model(model_name)
-    tracking_df, ball_records, video_info = detect_and_track_video(
-        video_path=video_path,
-        model=model,
-        calibration_points=calibration_points,
+    # This delegates to the original Colab implementation, not the previous MVP tracker.
+    return colab_engine.run_colab_pipeline(
+        video=video_path,
+        corners=calibration_points,
+        size=(float(field_length), float(field_width)),
+        output_dir=tmpdir,
+        seconds=max_seconds,
+        stride=frame_stride,
+        model=model_name,
         confidence=confidence,
-        max_seconds=max_seconds,
-        frame_stride=frame_stride,
-        progress=progress_bar,
+        jersey_ocr=True,
+        ocr_min_height=55,
+        tile=1280,
     )
-
-    feature_cols = ["h", "s", "v"]
-    player_features = tracking_df.groupby("track_id")[feature_cols].median()
-    if len(player_features) >= 2:
-        labels = KMeans(n_clusters=2, random_state=42, n_init=10).fit_predict(player_features)
-        team_map = {
-            int(player_id): f"Team {chr(65 + int(label))}"
-            for player_id, label in zip(player_features.index, labels)
-        }
-        tracking_df["team"] = tracking_df["track_id"].map(team_map)
-    else:
-        tracking_df["team"] = "Unassigned"
-
-    tracking_df = map_image_points_to_pitch(
-        tracking_df, matrix, field_length, field_width
-    )
-    summary = player_metrics(tracking_df, sprint_threshold)
-
-    output_path = os.path.join(tmpdir, "smart_pitch_annotated.mp4")
-    render_annotated_video(
-        video_path=video_path,
-        output_path=output_path,
-        tracking_df=tracking_df,
-        ball_records=ball_records,
-        matrix=matrix,
-        field_length=field_length,
-        field_width=field_width,
-        video_info=video_info,
-        progress=progress_bar,
-    )
-
-    csv_path = os.path.join(tmpdir, "tracking_log.csv")
-    metrics_path = os.path.join(tmpdir, "player_metrics.csv")
-    heat_path = os.path.join(tmpdir, "pitch_heatmap.png")
-    calibration_path = os.path.join(tmpdir, "pitch_calibration.json")
-    tracking_df.to_csv(csv_path, index=False)
-    summary.to_csv(metrics_path, index=False)
-    create_pitch_heatmap(tracking_df, field_length, field_width, heat_path)
-    with open(calibration_path, "w", encoding="utf-8") as file:
-        json.dump({
-            "field_length_m": field_length,
-            "field_width_m": field_width,
-            "homography_source": "four manually selected pitch corners",
-            "detection": "YOLO tiled pitch ROI",
-            "tracking": "DeepSORT with appearance embeddings",
-        }, file, ensure_ascii=False, indent=2)
-
-    bundle = os.path.join(tmpdir, "Smart_Pitch_Results.zip")
-    with zipfile.ZipFile(bundle, "w", zipfile.ZIP_DEFLATED) as archive:
-        for path in [output_path, csv_path, metrics_path, heat_path, calibration_path]:
-            archive.write(path, arcname=os.path.basename(path))
-
-    simultaneous = tracking_df.groupby("frame")["track_id"].nunique()
-    return {
-        "summary": summary,
-        "tracking": tracking_df,
-        "video": output_path,
-        "heatmap": heat_path,
-        "zip": bundle,
-        "players": int(tracking_df["track_id"].nunique()),
-        "peak_players_now": int(simultaneous.max()) if len(simultaneous) else 0,
-        "frames": int(video_info["frames"]),
-        "duration": float(video_info["duration"]),
-        "field_length": field_length,
-        "field_width": field_width,
-        "on_pitch_records": int(tracking_df["on_pitch"].sum()),
-    }
 
 
 with st.sidebar:
@@ -464,36 +397,97 @@ if st.session_state.get("results") is not None:
         st.warning("أبعاد الملعب تغيرت بعد آخر تحليل. أعد تشغيل التحليل لتحديث النتائج.")
     else:
         st.divider()
-        st.subheader("4. Match analysis results")
+        st.subheader("4. Colab-equivalent match analysis")
+
+        q = result["quality"]
         a, b, c, d, e = st.columns(5)
-        a.metric("Unique tracked IDs", result["players"])
-        b.metric("Peak players tracked", result["peak_players_now"])
-        c.metric("Processed frames", result["frames"])
-        d.metric("Analysed duration", f'{result["duration"]:.1f} sec')
-        e.metric("Positions on pitch", result["on_pitch_records"])
-        st.caption("العداد أعلى يسار الفيديو يوضح عدد اللاعبين المتتبعين في كل إطار. المعرّفات مؤقتة، وتقسيم الفريقين تقديري اعتماداً على لون الزي.")
-        left, right = st.columns([1.15, 1])
-        with left:
-            st.markdown("#### Annotated match video")
-            tracking_video_bytes = Path(result["video"]).read_bytes()
-            st.video(tracking_video_bytes, format="video/mp4")
-            st.download_button(
-                "⬇ Download annotated tracking video",
-                data=tracking_video_bytes,
-                file_name="Smart_Pitch_Tracking.mp4",
-                mime="video/mp4",
-                use_container_width=True,
-            )
-        with right:
-            st.markdown("#### Calibrated pitch heatmap")
-            st.image(result["heatmap"], use_container_width=True)
-        st.markdown("#### Player physical metrics")
-        st.dataframe(result["summary"], use_container_width=True, hide_index=True)
-        st.caption("المسافة والسرعة تقديرات على مستوى أرضية الملعب باستخدام تحويل منظور رباعي النقاط؛ وليست بيانات GPS أو نظام تتبع بصري احترافي متعدد الكاميرات.")
+        a.metric("Players tracked", result["players"])
+        b.metric("Raw tracker IDs", result["raw_ids"])
+        c.metric("Avg players / frame", f'{result["avg_per_frame"]:.1f}')
+        d.metric("Max players / frame", result["peak_players_now"])
+        e.metric("Median track life", f'{q["median_life"]:.1f} s')
+
+        st.caption(
+            "المحرك المستخدم هنا من Notebook الأصلي: Tiled YOLOv8، وDeepSORT مع appearance embeddings، "
+            "وقراءة أرقام القمصان، ودمج tracklets، وحسابات Colab."
+        )
+
+        st.markdown("#### Original Colab-style tracking video")
+        tracking_video_bytes = Path(result["video"]).read_bytes()
+        st.video(tracking_video_bytes, format="video/mp4")
         st.download_button(
-            "⬇ Download all results (ZIP)",
-            open(result["zip"], "rb"),
-            file_name="Smart_Pitch_Results.zip",
+            "⬇ Download annotated tracking video",
+            data=tracking_video_bytes,
+            file_name="annotated.mp4",
+            mime="video/mp4",
+            use_container_width=True,
+        )
+
+        st.markdown("#### Player metrics — original Colab columns")
+        st.dataframe(result["summary"].head(25), use_container_width=True, hide_index=True)
+
+        team_left, team_right = st.columns(2)
+        with team_left:
+            st.markdown("#### Team A heatmap")
+            if os.path.isfile(result["team_a_heatmap"]):
+                st.image(result["team_a_heatmap"], use_container_width=True)
+            else:
+                st.info("No Team A heatmap was generated.")
+        with team_right:
+            st.markdown("#### Team B heatmap")
+            if os.path.isfile(result["team_b_heatmap"]):
+                st.image(result["team_b_heatmap"], use_container_width=True)
+            else:
+                st.info("No Team B heatmap was generated.")
+
+        if result["controlzone"] is not None:
+            st.markdown("#### ControlZone")
+            cz = result["controlzone"]
+            z1, z2, z3, z4 = st.columns(4)
+            z1.metric("Team A territory", f'{cz["territory"][0] * 100:.1f}%')
+            z2.metric("Team B territory", f'{cz["territory"][1] * 100:.1f}%')
+            z3.metric("Team A shape (W × D)", f'{cz["shape"][0][0]:.0f} × {cz["shape"][0][1]:.0f} m')
+            z4.metric("Team B shape (W × D)", f'{cz["shape"][1][0]:.0f} × {cz["shape"][1][1]:.0f} m')
+            if os.path.isfile(result["controlzone_image"]):
+                st.image(result["controlzone_image"], use_container_width=True)
+            if os.path.isfile(result["timeline"]):
+                st.markdown("#### Team A territory over time")
+                st.image(result["timeline"], use_container_width=True)
+            st.write(
+                f'Defensive line height: Team A {cz["line"][0]:.1f} m | '
+                f'Team B {cz["line"][1]:.1f} m from own goal'
+            )
+        else:
+            st.info(
+                "ControlZone was not available: Colab requires at least 3 tracked players "
+                "from each team in the same analysed frames."
+            )
+
+        if result["player_heatmaps"]:
+            st.markdown("#### Individual player heatmaps")
+            heat_cols = st.columns(2)
+            for idx, heat_path in enumerate(result["player_heatmaps"]):
+                if os.path.isfile(heat_path):
+                    with heat_cols[idx % 2]:
+                        st.image(heat_path, use_container_width=True)
+
+        st.markdown("#### Downloads")
+        dl1, dl2, dl3 = st.columns(3)
+        for col, key, label, filename, mime in [
+            (dl1, "pdf", "Download PDF report", "report.pdf", "application/pdf"),
+            (dl2, "csv", "Download player metrics CSV", "player_metrics.csv", "text/csv"),
+            (dl3, "db", "Download SQLite database", "smartpitch.db", "application/x-sqlite3"),
+        ]:
+            with col:
+                if os.path.isfile(result[key]):
+                    st.download_button(
+                        label, data=Path(result[key]).read_bytes(),
+                        file_name=filename, mime=mime, use_container_width=True,
+                    )
+        st.download_button(
+            "⬇ Download all Colab results (ZIP)",
+            data=Path(result["zip"]).read_bytes(),
+            file_name="Smart_Pitch_Colab_Results.zip",
             mime="application/zip",
             use_container_width=True,
         )
