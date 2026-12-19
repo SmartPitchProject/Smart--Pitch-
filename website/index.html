@@ -316,17 +316,10 @@
       const order=Object.keys(names);
       const files=data.artifacts||{};
       $("downloadsGrid").innerHTML=order.filter(k=>files[k]).map(k=>'<button class="download" type="button" data-download-file="'+escapeHtml(files[k])+'"><span>'+names[k]+'</span><small>Download ↓</small></button>').join("");
-      $("downloadsGrid").querySelectorAll("button[data-download-file]").forEach(btn=>btn.addEventListener("click",async()=>{
-        btn.disabled=true;
-        try{
-          const file=btn.dataset.downloadFile;
-          const response=await fetch("/api/jobs/"+jobId+"/files/"+encodeURIComponent(file),{headers:headers()});
-          if(!response.ok)throw new Error("Could not download "+file);
-          const blob=await response.blob();const url=URL.createObjectURL(blob);
-          const a=document.createElement("a");a.href=url;a.download=file;document.body.appendChild(a);a.click();a.remove();
-          setTimeout(()=>URL.revokeObjectURL(url),2000);
-        }catch(error){alert(error.message);}
-        finally{btn.disabled=false;}
+      $("downloadsGrid").querySelectorAll("button[data-download-file]").forEach(btn=>btn.addEventListener("click",()=>{
+        const file=btn.dataset.downloadFile;
+        // Navigate directly to the attachment endpoint; avoid buffering large videos in a JS Blob.
+        window.location.assign("/api/jobs/"+jobId+"/files/"+encodeURIComponent(file));
       }));
       const previewItems=[
         ["team_a_heatmap","Team A · Heatmap"],
@@ -335,7 +328,7 @@
         ["territory_timeline","Territory share · Timeline"]
       ];
       const previews=previewItems.filter(([key])=>files[key]).map(([key,label])=>{
-        const imageUrl="/api/jobs/"+encodeURIComponent(jobId)+"/files/"+encodeURIComponent(files[key]);
+        const imageUrl="/api/jobs/"+encodeURIComponent(jobId)+"/files/"+encodeURIComponent(files[key])+"?inline=1";
         return '<article class="visual-card"><a href="'+imageUrl+'" target="_blank" rel="noopener"><img loading="lazy" src="'+imageUrl+'" alt="'+label+'"></a><div>'+label+'</div></article>';
       });
       $("visualGallery").innerHTML=previews.join("");
