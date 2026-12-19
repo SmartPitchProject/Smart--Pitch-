@@ -17,8 +17,6 @@ OCR_MIN_H    = 55          # minimum player height in px to attempt number readi
 
 import os, sys, math, time, json, base64, sqlite3, subprocess, random, zipfile
 
-# Headless backend: this engine runs inside the local web server worker thread.
-matplotlib.use("Agg", force=True)
 from collections import Counter
 
 
@@ -27,6 +25,9 @@ import numpy as np
 import pandas as pd
 import cv2
 import matplotlib
+
+# Headless backend: this engine runs inside the local web server worker thread.
+matplotlib.use("Agg", force=True)
 import matplotlib.pyplot as plt
 from matplotlib.patches import Arc, Circle, Rectangle
 from matplotlib.colors import LinearSegmentedColormap
