@@ -338,8 +338,21 @@
               if(buffer.byteLength<1000)throw new Error("The PDF response is empty or incomplete.");
               const signature=new TextDecoder().decode(buffer.slice(0,5));
               if(signature!=="%PDF-")throw new Error("The server response is not a valid PDF file.");
-              const pdfUrl=URL.createObjectURL(new Blob([buffer],{type:"application/pdf"}));
-              if(!viewer.closed)viewer.location.replace(pdfUrl);
+
+              // Use a data URL embedded in an HTML viewer (not a blob:/http PDF navigation).
+              // This prevents download managers from intercepting a separate PDF download request.
+              const bytes=new Uint8Array(buffer);
+              let binary="";
+              const chunkSize=0x8000;
+              for(let offset=0;offset<bytes.length;offset+=chunkSize){
+                binary+=String.fromCharCode.apply(null,bytes.subarray(offset,Math.min(offset+chunkSize,bytes.length)));
+              }
+              const dataUrl="data:application/pdf;base64,"+btoa(binary);
+              if(!viewer.closed){
+                viewer.document.open();
+                viewer.document.write('<!doctype html><html><head><meta charset="utf-8"><title>Smart Pitch Report</title><style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#333}embed{width:100%;height:100%;display:block}</style></head><body><embed type="application/pdf" src="'+dataUrl+'"></body></html>');
+                viewer.document.close();
+              }
             }catch(error){
               if(!viewer.closed){
                 viewer.document.body.innerHTML="";
