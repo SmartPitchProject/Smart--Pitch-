@@ -80,17 +80,7 @@ def update_job(job_id: str, **changes: Any) -> None:
 )
 def analysis_worker(job_id: str, input_path: str, config: dict[str, Any]) -> None:
     started = utc_now()
-    data_volume.reload()
     output_dir = f"{DATA_ROOT}/results/{job_id}"
-    os.makedirs(output_dir, exist_ok=True)
-    update_job(
-        job_id,
-        status="running",
-        stage="initializing",
-        progress=1,
-        message="Loading the original Smart Pitch analysis engine.",
-        started_at=started,
-    )
 
     def progress(processed: int, total: int) -> None:
         percent = 0 if total <= 0 else int(round(processed * 100 / total))
@@ -106,6 +96,16 @@ def analysis_worker(job_id: str, input_path: str, config: dict[str, Any]) -> Non
         )
 
     try:
+        data_volume.reload()
+        os.makedirs(output_dir, exist_ok=True)
+        update_job(
+            job_id,
+            status="running",
+            stage="initializing",
+            progress=1,
+            message="Loading the original Smart Pitch analysis engine.",
+            started_at=started,
+        )
         import colab_engine
         import time as worker_time
         analysis_clock = worker_time.monotonic()
