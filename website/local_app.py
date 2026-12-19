@@ -416,3 +416,5 @@ def get_job_file(job_id: str, filename: str) -> FileResponse:
     if not path.is_file():
         raise HTTPException(status_code=404, detail="File not found.")
     return FileResponse(path, filename=filename)
+
+# Disk-backed recovery: enables the UI to reopen completed results after a stale worker.
