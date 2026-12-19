@@ -221,9 +221,28 @@
       form.append("seconds",$("seconds").value);form.append("stride",$("stride").value);
       form.append("model",$("model").value);form.append("confidence",$("confidence").value);
       try{
-        const res=await fetch("/api/analyze",{method:"POST",headers:headers(),body:form});
-        const body=await res.json();
-        if(!res.ok)throw new Error(body.detail||"Could not start analysis.");
+        const body=await new Promise((resolve,reject)=>{
+          const xhr=new XMLHttpRequest();
+          xhr.open("POST","/api/analyze");
+          Object.entries(headers()).forEach(([key,value])=>xhr.setRequestHeader(key,value));
+          xhr.upload.onprogress=(event)=>{
+            if(event.lengthComputable){
+              const percent=Math.round(event.loaded/event.total*5);
+              $("progressNumber").textContent=percent+"%";
+              $("progressFill").style.width=percent+"%";
+              $("progressMessage").textContent="Uploading match footage: "+Math.round(event.loaded/event.total*100)+"%.";
+              $("progressStage").textContent="Uploading video";
+            }
+          };
+          xhr.onload=()=>{
+            let payload={};try{payload=JSON.parse(xhr.responseText||"{}");}catch(e){}
+            if(xhr.status>=200&&xhr.status<300)resolve(payload);
+            else reject(new Error(payload.detail||"Could not start analysis."));
+          };
+          xhr.onerror=()=>reject(new Error("Network error while uploading the match."));
+          xhr.onabort=()=>reject(new Error("The upload was cancelled."));
+          xhr.send(form);
+        });
         currentJob=body.job_id;
         saveHistory({id:currentJob,name:selectedFile.name,created:new Date().toISOString()});
         $("jobIdShort").textContent="Job "+currentJob.slice(0,8);
