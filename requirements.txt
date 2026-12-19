@@ -1,7 +1,7 @@
 streamlit>=1.36,<2
 streamlit-image-coordinates>=0.2.1
-ultralytics-opencv-headless==8.4.246
-opencv-python-headless==4.11.0.86
+ultralytics>=8.2,<9
+opencv-python==4.11.0.86
 deep-sort-realtime>=1.3.2
 scikit-learn>=1.3
 pandas>=2.0
@@ -14,5 +14,10 @@ torchvision==0.20.1
 pyarrow==19.0.1
 imageio-ffmpeg>=0.5.1
 scipy>=1.10
-easyocr>=1.7.2
 tqdm>=4.66
+ninja>=1.11
+python-bidi>=0.4.2
+PyYAML>=6.0
+scikit-image>=0.21
+Shapely>=2.0
+pyclipper>=1.3.0
