@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import csv
 import json
 import os
 import re
@@ -271,15 +272,133 @@ async def create_analysis(
     return {"job_id": job_id, "status": "queued"}
 
 
+def recover_saved_job(job_id: str, existing: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    """Rebuild a completed job response from its durable output files after a stale/crashed worker."""
+    output_dir = RESULTS_ROOT / job_id
+    if not output_dir.is_dir():
+        return None
+
+    artifact_names = {
+        "annotated_video": "annotated.mp4",
+        "report_pdf": "report.pdf",
+        "player_metrics_csv": "player_metrics.csv",
+        "tracking_log_csv": "tracking_log.csv",
+        "database": "smartpitch.db",
+        "team_a_heatmap": "team_a_heatmap.png",
+        "team_b_heatmap": "team_b_heatmap.png",
+        "controlzone_map": "controlzone.png",
+        "territory_timeline": "territory_timeline.png",
+        "results_zip": "Smart_Pitch_Colab_Results.zip",
+    }
+    available = {
+        key: filename
+        for key, filename in artifact_names.items()
+        if (output_dir / filename).is_file()
+    }
+
+    # These four files indicate that the tracking, report and video-render stages
+    # reached their final saved outputs. A ZIP is exposed when it is present.
+    required = {"annotated_video", "report_pdf", "player_metrics_csv", "tracking_log_csv"}
+    if not required.issubset(available):
+        return None
+
+    player_table: list[dict[str, Any]] = []
+    try:
+        with (output_dir / available["player_metrics_csv"]).open(
+            "r", newline="", encoding="utf-8-sig"
+        ) as stream:
+            for row in csv.DictReader(stream):
+                player_table.append(row)
+                if len(player_table) >= 25:
+                    break
+    except (OSError, csv.Error):
+        player_table = []
+
+    frame_players: dict[str, set[str]] = {}
+    tids: set[str] = set()
+    pids: set[str] = set()
+    try:
+        with (output_dir / available["tracking_log_csv"]).open(
+            "r", newline="", encoding="utf-8-sig"
+        ) as stream:
+            for row in csv.DictReader(stream):
+                frame = row.get("frame")
+                tid = row.get("tid")
+                pid = row.get("pid")
+                if frame is not None and pid is not None:
+                    frame_players.setdefault(str(frame), set()).add(str(pid))
+                    pids.add(str(pid))
+                if tid is not None:
+                    tids.add(str(tid))
+    except (OSError, csv.Error):
+        frame_players = {}
+
+    counts = [len(players) for players in frame_players.values()]
+    metrics: dict[str, Any] = {
+        "players": len(pids),
+        "raw_ids": len(tids),
+        "avg_players_per_frame": round(sum(counts) / len(counts), 1) if counts else 0,
+        "peak_players_per_frame": max(counts) if counts else 0,
+        "analyzed_frames": len(frame_players),
+        "analysis_seconds": round(float((existing or {}).get("elapsed_seconds") or 0), 1),
+        "field_length": float(((existing or {}).get("config") or {}).get("field_length", 105.0)),
+        "field_width": float(((existing or {}).get("config") or {}).get("field_width", 68.0)),
+    }
+
+    if "database" in available:
+        try:
+            import sqlite3
+            with sqlite3.connect(output_dir / available["database"]) as connection:
+                row = connection.execute(
+                    "SELECT AVG(team_A_share) FROM control_timeline"
+                ).fetchone()
+            if row and row[0] is not None:
+                team_a = round(float(row[0]) * 100, 1)
+                metrics["territory"] = {
+                    "team_a_pct": team_a,
+                    "team_b_pct": round(100 - team_a, 1),
+                }
+        except Exception:
+            pass
+
+    record = dict(existing or {})
+    record.update({
+        "job_id": job_id,
+        "status": "completed",
+        "stage": "completed",
+        "progress": 100,
+        "message": "Saved analysis results were recovered from this laptop.",
+        "completed_at": record.get("completed_at") or utc_now(),
+        "metrics": metrics,
+        "player_table": player_table,
+        "artifacts": available,
+    })
+    record.setdefault("filename", "Recovered match results")
+    record.setdefault("config", {})
+    record.setdefault("created_at", utc_now())
+    record.setdefault("updated_at", utc_now())
+    return record
+
+
 @app.get("/api/jobs/{job_id}")
 def get_job(job_id: str) -> dict[str, Any]:
     if not re.fullmatch(r"[a-f0-9]{32}", job_id):
         raise HTTPException(status_code=404, detail="Job not found.")
     with _jobs_lock:
-        record = _jobs.get(job_id)
-        if not record:
-            raise HTTPException(status_code=404, detail="Job not found.")
-        return dict(record)
+        record = dict(_jobs.get(job_id) or {})
+
+    # The worker can finish writing all output files even if the in-memory job
+    # status was never updated (or the server was restarted). Recover from disk.
+    if record.get("status") != "completed":
+        recovered = recover_saved_job(job_id, record or None)
+        if recovered is not None:
+            with _jobs_lock:
+                _jobs[job_id] = recovered
+            record = recovered
+
+    if not record:
+        raise HTTPException(status_code=404, detail="Job not found.")
+    return dict(record)
 
 
 @app.get("/api/jobs/{job_id}/files/{filename}")
