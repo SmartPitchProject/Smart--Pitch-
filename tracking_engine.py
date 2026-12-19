@@ -87,7 +87,7 @@ def detect_pitch_tiles(model, frame, calibration_points, confidence,
                 center = (int((gx1 + gx2) / 2), int((gy1 + gy2) / 2))
                 # Discard most detections outside the calibrated pitch and its immediate margin.
                 inside = cv2.pointPolygonTest(
-                    polygon.astype(np.float32), center, True
+                    polygon.astype(np.float32).reshape(-1, 1, 2), center, True
                 )
                 if class_id == 0 and inside < -max(35, int(rw * 0.025)):
                     continue
@@ -168,7 +168,6 @@ def detect_and_track_video(video_path, model, calibration_points, confidence,
     records = []
     ball_records = {}
     frame_idx = 0
-    last_ball = None
     try:
         while frame_idx < limit_frame:
             ok, frame = info_cap.read()
@@ -183,7 +182,6 @@ def detect_and_track_video(video_path, model, calibration_points, confidence,
                     tile_size=1280, overlap=0.20,
                 )
                 if detected_ball is not None:
-                    last_ball = detected_ball
                     ball_records[frame_idx] = detected_ball
 
             tracks = tracker.update_tracks(people_detections, frame=frame)
@@ -218,12 +216,6 @@ def detect_and_track_video(video_path, model, calibration_points, confidence,
                     "x1": x1, "y1": y1, "x2": x2, "y2": y2,
                     "h": h, "s": s, "v": v,
                 })
-
-            # Carry a recent ball observation briefly between detector frames for a stable overlay.
-            if last_ball is not None and frame_idx - max(
-                [f for f in ball_records if f <= frame_idx], default=frame_idx
-            ) <= max(2, frame_stride * 2):
-                ball_records.setdefault(frame_idx, last_ball)
 
             frame_idx += 1
             if progress is not None and limit_frame > 0:
