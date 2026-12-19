@@ -15,7 +15,7 @@ JERSEY_OCR   = True        # try to read shirt numbers (works only if players ar
 OCR_MIN_H    = 55          # minimum player height in px to attempt number reading
 # ---------------------------------------------------------------------
 
-import os, sys, math, time, json, base64, sqlite3, subprocess, random, zipfile
+import os, sys, math, time, json, base64, sqlite3, subprocess, random
 
 from collections import Counter
 
@@ -801,17 +801,6 @@ def run_colab_pipeline(video, corners, size, output_dir, seconds=None,
         plt.close(fig)
         player_heatmaps.append(heat_path)
 
-    zip_path = os.path.join(OUT_DIR, "Smart_Pitch_Colab_Results.zip")
-    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
-        for key in ("video", "pdf", "csv", "log", "db",
-                    "team_a_heatmap", "team_b_heatmap", "controlzone", "timeline"):
-            path = paths[key]
-            if os.path.isfile(path):
-                archive.write(path, arcname=os.path.basename(path))
-        for path in player_heatmaps:
-            if os.path.isfile(path):
-                archive.write(path, arcname=os.path.basename(path))
-
     return {
         "data": data,
         "summary": table,
@@ -830,7 +819,6 @@ def run_colab_pipeline(video, corners, size, output_dir, seconds=None,
         "controlzone_image": paths["controlzone"],
         "timeline": paths["timeline"],
         "player_heatmaps": player_heatmaps,
-        "zip": zip_path,
         "players": q["players"],
         "raw_ids": q["raw_ids"],
         "avg_per_frame": q["avg_per_frame"],
