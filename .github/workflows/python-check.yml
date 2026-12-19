@@ -13,6 +13,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.12"
       - name: Compile application modules
         run: python -m py_compile app.py tracking_engine.py colab_engine.py
+
+      - name: OpenCV import smoke test
+        run: |
+          python -m pip install --only-binary=:all: numpy==1.26.4 opencv-python-headless==4.11.0.86
+          python -c "import cv2, numpy; print('OpenCV', cv2.__version__, 'NumPy', numpy.__version__)"
