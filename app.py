@@ -1,7 +1,16 @@
 import streamlit as st
 import pandas as pd
 import numpy as np
-import cv2
+import traceback
+
+# Show the underlying native OpenCV import error in the Streamlit page.
+try:
+    import cv2
+except Exception as exc:
+    st.error(f"OpenCV import failed: {type(exc).__name__}: {exc}")
+    st.code(traceback.format_exc())
+    st.stop()
+
 import tempfile, os, zipfile, hashlib, json
 from pathlib import Path
 from sklearn.cluster import KMeans
