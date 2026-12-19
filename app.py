@@ -377,16 +377,13 @@ run_clicked = st.button(
 )
 if run_clicked:
     try:
-        progress_bar = st.progress(0, text="بدء كشف وتتبع اللاعبين...")
-        with st.spinner("جاري كشف اللاعبين على أجزاء الملعب وبناء فيديو التتبع..."):
+        with st.spinner("جاري تشغيل محرك Colab الأصلي: الكشف، التتبع، OCR، دمج الهويات، والتقارير..."):
             results = run_analysis(
                 video_path, model_name, confidence, max_seconds, frame_stride,
                 homography, float(field_length), float(field_width),
                 float(sprint_threshold), tmpdir,
                 st.session_state["calibration_points"],
-                progress_bar=progress_bar,
             )
-        progress_bar.empty()
         st.session_state["results"] = results
     except Exception as error:
         st.error(f"Analysis stopped: {error}")
