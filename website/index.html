@@ -108,8 +108,8 @@
             <div class="field" style="margin-top:17px"><label for="stride">Frame sampling</label><select id="stride"><option value="1">Every frame · highest detail</option><option value="2" selected>Every 2nd frame · original</option><option value="3">Every 3rd frame</option><option value="4">Every 4th frame</option><option value="5">Every 5th frame</option></select></div>
             <div class="setting-note">The default profile keeps YOLOv8m, 1280 px tiles, 0.25 confidence, two-frame sampling and jersey-number OCR enabled.</div>
             <div class="run-box"><button class="btn btn-primary" id="runAnalysis" type="button" disabled>▶ Start AI analysis</button><p class="run-caption" id="runCaption">Upload footage and mark all four pitch corners to continue.</p></div>
-            <details class="security">
-              <summary>Private workspace access (optional)</summary>
+            <details class="security" open>
+              <summary>Private workspace access</summary>
               <div class="field"><label for="accessToken">Access key</label><input class="token-input" id="accessToken" type="password" placeholder="Enter your workspace key"></div>
               <p class="panel-desc">Only needed when an access key is configured by the administrator.</p>
             </details>
