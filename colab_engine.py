@@ -16,6 +16,9 @@ OCR_MIN_H    = 55          # minimum player height in px to attempt number readi
 # ---------------------------------------------------------------------
 
 import os, sys, math, time, json, base64, sqlite3, subprocess, random, zipfile
+
+# Headless backend: this engine runs inside the local web server worker thread.
+matplotlib.use("Agg", force=True)
 from collections import Counter
 
 
