@@ -260,7 +260,7 @@ class JerseyReader:
 
 
 # ====================== 5. PASS 1: DETECT + TRACK =====================
-def process_video(path, pm, det, ocr):
+def process_video(path, pm, det, ocr, progress_callback=None):
     from tqdm.auto import tqdm
     cap = cv2.VideoCapture(path)
     fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
@@ -270,7 +270,8 @@ def process_video(path, pm, det, ocr):
     rows, balls, feats, votes = [], [], {}, {}
     t0, i, n_proc = time.time(), -1, 0
     size = (int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)))
-    bar = tqdm(total=max(1, (last or 1) // STRIDE), desc="Detecting & tracking")
+    total_steps = max(1, math.ceil((last or total or 1) / STRIDE))
+    bar = tqdm(total=total_steps, desc="Detecting & tracking")
     while True:
         if last and i + 1 >= last:
             break
@@ -305,6 +306,11 @@ def process_video(path, pm, det, ocr):
             balls.append((i, ball[0], ball[1], ball[2], m[0], m[1]))
         n_proc += 1
         bar.update(1)
+        if progress_callback and (n_proc == 1 or n_proc % 5 == 0 or n_proc >= total_steps):
+            try:
+                progress_callback(min(n_proc, total_steps), total_steps)
+            except Exception as progress_error:
+                print("Progress callback failed:", progress_error)
     bar.close(); cap.release()
     tr = pd.DataFrame(rows, columns=["frame", "tid", "x1", "y1", "x2", "y2", "mx", "my"])
     bl = pd.DataFrame(balls, columns=["frame", "x", "y", "conf", "mx", "my"])
@@ -724,7 +730,7 @@ def run_colab_pipeline(video, corners, size, output_dir, seconds=None,
         except Exception as exc:
             print("Shirt-number reader unavailable, using tracker IDs:", exc)
 
-    data = process_video(video, pm, det, ocr)
+    data = process_video(video, pm, det, ocr, progress_callback=progress_callback)
     if data["tracks"].empty:
         raise RuntimeError(
             "No players were tracked. Check the 4 pitch corners, confidence and video quality."
