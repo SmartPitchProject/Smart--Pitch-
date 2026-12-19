@@ -15,7 +15,7 @@ JERSEY_OCR   = True        # try to read shirt numbers (works only if players ar
 OCR_MIN_H    = 55          # minimum player height in px to attempt number reading
 # ---------------------------------------------------------------------
 
-import os, sys, math, time, json, base64, sqlite3, subprocess, random
+import os, sys, math, time, json, base64, sqlite3, subprocess, random, zipfile
 from collections import Counter
 
 
