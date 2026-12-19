@@ -540,7 +540,7 @@ def get_job_file(job_id: str, filename: str, inline: bool = False) -> StreamingR
                 yield chunk
 
     content_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
-    disposition = "inline" if inline and Path(filename).suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"} else "attachment"
+    disposition = "inline" if inline and Path(filename).suffix.lower() in {".pdf", ".png", ".jpg", ".jpeg", ".webp"} else "attachment"
     return StreamingResponse(
         iter_file(),
         media_type=content_type,
