@@ -312,7 +312,7 @@
       else $("territoryWrap").style.display="none";
       const players=data.player_table||[];
       $("playersBody").innerHTML=players.length?players.map(p=>"<tr><td>"+escapeHtml(p.player)+"</td><td>"+escapeHtml(p.team)+"</td><td>"+(p.distance_m??"—")+" m</td><td>"+(p.avg_kmh??"—")+" km/h</td><td>"+(p.top_kmh??"—")+" km/h</td><td>"+(p.sprints??"—")+"</td></tr>").join(""):'<tr><td colspan="6" class="muted">No player metrics were generated.</td></tr>';
-      const names={annotated_video:"Annotated match video",report_pdf:"PDF match report",player_metrics_csv:"Player metrics · CSV",tracking_log_csv:"Tracking log · CSV",database:"SQLite analysis database",team_a_heatmap:"Team A heatmap",team_b_heatmap:"Team B heatmap",controlzone_map:"ControlZone map",territory_timeline:"Territory timeline",results_zip:"Complete results · ZIP"};
+      const names={annotated_video:"Annotated match video",report_pdf:"PDF match report",player_metrics_csv:"Player metrics · CSV",tracking_log_csv:"Tracking log · CSV",database:"SQLite analysis database",team_a_heatmap:"Team A heatmap",team_b_heatmap:"Team B heatmap",controlzone_map:"ControlZone map",territory_timeline:"Territory timeline"};
       const order=Object.keys(names);
       const files=data.artifacts||{};
       $("downloadsGrid").innerHTML=order.filter(k=>files[k]).map(k=>'<button class="download" type="button" data-download-file="'+escapeHtml(files[k])+'"><span>'+names[k]+'</span><small>Download ↓</small></button>').join("");
