@@ -8,7 +8,7 @@ This branch adds a new web interface without replacing the current Streamlit app
 - Background GPU jobs instead of running a full match inside a browser request.
 - The existing \`colab_engine.py\` pipeline, including YOLOv8m tiled detection, DeepSORT appearance tracking, KMeans team grouping, EasyOCR jersey reading, identity stitching, pitch mapping, heatmaps, ControlZone and reports.
 - Progress updates, player metrics, annotated video and PDF/CSV/SQLite/ZIP downloads.
-- Modal Volume for uploaded videos/results and Modal Dict for job state.
+- Separate Modal Volumes for uploaded videos and generated results, plus Modal Dict for job state.
 
 The original defaults are preserved: YOLOv8m, 1280 px tiles, confidence 0.25, 60-second analysis window, frame stride 2, and jersey OCR enabled. The website allows the user to choose a lighter YOLOv8n profile or change sampling settings.
 
@@ -54,9 +54,9 @@ For a temporary development URL, use \`modal serve website/modal_app.py\` instea
 
 ## Runtime design
 
-- The web/API function receives uploads and writes them to a persistent Modal Volume.
+- The web/API function receives uploads and writes them to a dedicated persistent upload Volume.
 - It creates a job record and starts \`analysis_worker.spawn(...)\`, so the HTTP request does not wait for the match analysis.
-- The worker runs on an NVIDIA A10G GPU and writes results back to the shared Volume.
+- The worker runs on an NVIDIA A10G GPU, reads the upload Volume and writes results to a separate results Volume.
 - The browser polls the job status endpoint and displays progress.
 - One GPU worker container is configured at a time to control initial spend. Additional jobs wait until the worker is available.
 
