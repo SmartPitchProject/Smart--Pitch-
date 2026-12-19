@@ -24,7 +24,7 @@ jobs:
         with:
           node-version: "22"
       - name: Compile Python modules
-        run: python -m py_compile website/modal_app.py colab_engine.py
+        run: python -m py_compile website/modal_app.py website/local_app.py colab_engine.py
       - name: Check embedded JavaScript syntax
         run: |
           python - <<'PY'
