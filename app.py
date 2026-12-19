@@ -7,6 +7,7 @@ from pathlib import Path
 from sklearn.cluster import KMeans
 from ultralytics import YOLO
 from deep_sort_realtime.deepsort_tracker import DeepSort
+from tracking_engine import detect_and_track_video, render_annotated_video
 from streamlit_image_coordinates import streamlit_image_coordinates
 import matplotlib.pyplot as plt
 from matplotlib.patches import Rectangle, Circle
@@ -210,144 +211,90 @@ def create_pitch_heatmap(df, field_length, field_width, output_path):
     plt.close(fig)
 
 def run_analysis(video_path, model_name, confidence, max_seconds, frame_stride,
-                 matrix, field_length, field_width, sprint_threshold, tmpdir):
+                 matrix, field_length, field_width, sprint_threshold, tmpdir,
+                 calibration_points, progress_bar=None):
     info = get_video_info(video_path)
     if not info:
         raise RuntimeError("تعذر قراءة الفيديو.")
-    fps = info["fps"]
-    width = info["width"]
-    height = info["height"]
-    limit_frame = min(info["total_frames"], int(min(info["duration"], max_seconds) * fps))
-    cap = cv2.VideoCapture(video_path)
-    if not cap.isOpened():
-        raise RuntimeError("تعذر فتح الفيديو للتحليل.")
-    model = load_yolo_model(model_name)
-    tracker = DeepSort(max_age=30, n_init=2, max_iou_distance=0.7)
-    output_path = os.path.join(tmpdir, "smart_pitch_annotated.mp4")
-    writer = cv2.VideoWriter(
-        output_path,
-        cv2.VideoWriter_fourcc(*"mp4v"),
-        max(1.0, fps / max(1, frame_stride)),
-        (width, height),
-    )
-    records = []
-    colors = {}
-    frame_idx = 0
-    processed = 0
-    progress = st.progress(0, text="بدء تحليل الفيديو...")
-    try:
-        while frame_idx < limit_frame:
-            ok, frame = cap.read()
-            if not ok:
-                break
-            if frame_idx % frame_stride == 0:
-                result = model.predict(frame, conf=confidence, classes=[0, 32], verbose=False)[0]
-                detections = []
-                if result.boxes is not None:
-                    for box in result.boxes:
-                        cls = int(box.cls[0].item())
-                        if cls != 0:
-                            continue
-                        x1, y1, x2, y2 = [float(v) for v in box.xyxy[0].tolist()]
-                        score = float(box.conf[0].item())
-                        detections.append(([x1, y1, x2 - x1, y2 - y1], score, "person"))
-                tracks = tracker.update_tracks(detections, frame=frame)
-                for track in tracks:
-                    if not track.is_confirmed() or track.to_ltrb() is None:
-                        continue
-                    if getattr(track, "time_since_update", 0) != 0:
-                        continue
-                    track_id = int(track.track_id)
-                    x1, y1, x2, y2 = map(int, track.to_ltrb())
-                    x1 = max(0, x1); y1 = max(0, y1)
-                    x2 = min(width, x2); y2 = min(height, y2)
-                    if x2 <= x1 or y2 <= y1:
-                        continue
-                    crop = frame[y1:y2, x1:x2]
-                    if crop.size:
-                        hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
-                        upper_body = hsv[:max(1, int(hsv.shape[0] * 0.55)), :]
-                        feat = np.mean(upper_body.reshape(-1, 3), axis=0).tolist()
-                    else:
-                        feat = [0, 0, 0]
-                    records.append({
-                        "frame": frame_idx,
-                        "time_sec": frame_idx / fps,
-                        "track_id": track_id,
-                        "x_center_px": (x1 + x2) / 2.0,
-                        "y_foot_px": float(y2),
-                        "x1": x1, "y1": y1, "x2": x2, "y2": y2,
-                        "h": feat[0], "s": feat[1], "v": feat[2],
-                    })
-                    color = colors.setdefault(
-                        track_id,
-                        tuple(int(v) for v in np.random.default_rng(track_id).integers(70, 240, 3)),
-                    )
-                    cv2.rectangle(frame, (x1, y1), (x2, y2), color, 2)
-                    cv2.putText(frame, f"Player {track_id}", (x1, max(20, y1 - 8)),
-                                cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, 2)
-                cv2.putText(frame, "SMART PITCH | CALIBRATED TRACKING", (20, 35),
-                            cv2.FONT_HERSHEY_SIMPLEX, 0.8, (40, 220, 180), 2)
-                writer.write(frame)
-                processed += 1
-                progress.progress(
-                    min(1.0, frame_idx / max(1, limit_frame)),
-                    text=f"تحليل الإطار {frame_idx}/{limit_frame}",
-                )
-            frame_idx += 1
-    finally:
-        cap.release()
-        writer.release()
-        progress.empty()
 
-    if not records:
-        raise RuntimeError("لم يتم رصد أي لاعب. جرّب تقليل confidence أو استخدام فيديو أوضح.")
-    df = pd.DataFrame(records)
+    model = load_yolo_model(model_name)
+    tracking_df, ball_records, video_info = detect_and_track_video(
+        video_path=video_path,
+        model=model,
+        calibration_points=calibration_points,
+        confidence=confidence,
+        max_seconds=max_seconds,
+        frame_stride=frame_stride,
+        progress=progress_bar,
+    )
+
     feature_cols = ["h", "s", "v"]
-    player_features = df.groupby("track_id")[feature_cols].mean()
+    player_features = tracking_df.groupby("track_id")[feature_cols].median()
     if len(player_features) >= 2:
         labels = KMeans(n_clusters=2, random_state=42, n_init=10).fit_predict(player_features)
         team_map = {
             int(player_id): f"Team {chr(65 + int(label))}"
             for player_id, label in zip(player_features.index, labels)
         }
-        df["team"] = df["track_id"].map(team_map)
+        tracking_df["team"] = tracking_df["track_id"].map(team_map)
     else:
-        df["team"] = "Unassigned"
+        tracking_df["team"] = "Unassigned"
 
-    df = map_image_points_to_pitch(df, matrix, field_length, field_width)
-    summary = player_metrics(df, sprint_threshold)
+    tracking_df = map_image_points_to_pitch(
+        tracking_df, matrix, field_length, field_width
+    )
+    summary = player_metrics(tracking_df, sprint_threshold)
+
+    output_path = os.path.join(tmpdir, "smart_pitch_annotated.mp4")
+    render_annotated_video(
+        video_path=video_path,
+        output_path=output_path,
+        tracking_df=tracking_df,
+        ball_records=ball_records,
+        matrix=matrix,
+        field_length=field_length,
+        field_width=field_width,
+        video_info=video_info,
+        progress=progress_bar,
+    )
+
     csv_path = os.path.join(tmpdir, "tracking_log.csv")
     metrics_path = os.path.join(tmpdir, "player_metrics.csv")
     heat_path = os.path.join(tmpdir, "pitch_heatmap.png")
     calibration_path = os.path.join(tmpdir, "pitch_calibration.json")
-    df.to_csv(csv_path, index=False)
+    tracking_df.to_csv(csv_path, index=False)
     summary.to_csv(metrics_path, index=False)
-    create_pitch_heatmap(df, field_length, field_width, heat_path)
+    create_pitch_heatmap(tracking_df, field_length, field_width, heat_path)
     with open(calibration_path, "w", encoding="utf-8") as file:
         json.dump({
             "field_length_m": field_length,
             "field_width_m": field_width,
             "homography_source": "four manually selected pitch corners",
+            "detection": "YOLO tiled pitch ROI",
+            "tracking": "DeepSORT with appearance embeddings",
         }, file, ensure_ascii=False, indent=2)
 
     bundle = os.path.join(tmpdir, "Smart_Pitch_Results.zip")
     with zipfile.ZipFile(bundle, "w", zipfile.ZIP_DEFLATED) as archive:
         for path in [output_path, csv_path, metrics_path, heat_path, calibration_path]:
             archive.write(path, arcname=os.path.basename(path))
+
+    simultaneous = tracking_df.groupby("frame")["track_id"].nunique()
     return {
         "summary": summary,
-        "tracking": df,
+        "tracking": tracking_df,
         "video": output_path,
         "heatmap": heat_path,
         "zip": bundle,
-        "players": int(df["track_id"].nunique()),
-        "frames": processed,
-        "duration": limit_frame / fps,
+        "players": int(tracking_df["track_id"].nunique()),
+        "peak_players_now": int(simultaneous.max()) if len(simultaneous) else 0,
+        "frames": int(video_info["frames"]),
+        "duration": float(video_info["duration"]),
         "field_length": field_length,
         "field_width": field_width,
-        "on_pitch_records": int(df["on_pitch"].sum()),
+        "on_pitch_records": int(tracking_df["on_pitch"].sum()),
     }
+
 
 with st.sidebar:
     st.header("Analysis settings")
@@ -497,12 +444,16 @@ run_clicked = st.button(
 )
 if run_clicked:
     try:
-        with st.spinner("جاري تحليل اللاعبين وتحويل مواقعهم إلى إحداثيات الملعب..."):
+        progress_bar = st.progress(0, text="بدء كشف وتتبع اللاعبين...")
+        with st.spinner("جاري كشف اللاعبين على أجزاء الملعب وبناء فيديو التتبع..."):
             results = run_analysis(
                 video_path, model_name, confidence, max_seconds, frame_stride,
                 homography, float(field_length), float(field_width),
                 float(sprint_threshold), tmpdir,
+                st.session_state["calibration_points"],
+                progress_bar=progress_bar,
             )
+        progress_bar.empty()
         st.session_state["results"] = results
     except Exception as error:
         st.error(f"Analysis stopped: {error}")
@@ -514,16 +465,25 @@ if st.session_state.get("results") is not None:
     else:
         st.divider()
         st.subheader("4. Match analysis results")
-        a, b, c, d = st.columns(4)
-        a.metric("Tracked player IDs", result["players"])
-        b.metric("Processed frames", result["frames"])
-        c.metric("Analysed duration", f'{result["duration"]:.1f} sec')
-        d.metric("Positions on pitch", result["on_pitch_records"])
-        st.caption("المعرّفات مؤقتة وليست أسماء أو أرقام قمصان موثقة. تقسيم الفريقين تقديري اعتماداً على لون الزي.")
+        a, b, c, d, e = st.columns(5)
+        a.metric("Unique tracked IDs", result["players"])
+        b.metric("Peak players tracked", result["peak_players_now"])
+        c.metric("Processed frames", result["frames"])
+        d.metric("Analysed duration", f'{result["duration"]:.1f} sec')
+        e.metric("Positions on pitch", result["on_pitch_records"])
+        st.caption("العداد أعلى يسار الفيديو يوضح عدد اللاعبين المتتبعين في كل إطار. المعرّفات مؤقتة، وتقسيم الفريقين تقديري اعتماداً على لون الزي.")
         left, right = st.columns([1.15, 1])
         with left:
             st.markdown("#### Annotated match video")
-            st.video(result["video"])
+            tracking_video_bytes = Path(result["video"]).read_bytes()
+            st.video(tracking_video_bytes, format="video/mp4")
+            st.download_button(
+                "⬇ Download annotated tracking video",
+                data=tracking_video_bytes,
+                file_name="Smart_Pitch_Tracking.mp4",
+                mime="video/mp4",
+                use_container_width=True,
+            )
         with right:
             st.markdown("#### Calibrated pitch heatmap")
             st.image(result["heatmap"], use_container_width=True)
