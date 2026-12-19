@@ -1,0 +1,56 @@
+name: Smart Pitch website checks
+
+on:
+  push:
+    branches: [website-mvp]
+    paths:
+      - "website/**"
+      - "colab_engine.py"
+  pull_request:
+    branches: [main]
+    paths:
+      - "website/**"
+      - "colab_engine.py"
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Compile Python modules
+        run: python -m py_compile website/modal_app.py colab_engine.py
+      - name: Check embedded JavaScript syntax
+        run: |
+          python - <<'PY'
+          from html.parser import HTMLParser
+          from pathlib import Path
+
+          class ScriptExtractor(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.inside = False
+                  self.parts = []
+
+              def handle_starttag(self, tag, attrs):
+                  if tag == "script":
+                      self.inside = True
+
+              def handle_endtag(self, tag):
+                  if tag == "script":
+                      self.inside = False
+
+              def handle_data(self, data):
+                  if self.inside:
+                      self.parts.append(data)
+
+          parser = ScriptExtractor()
+          parser.feed(Path("website/index.html").read_text(encoding="utf-8"))
+          Path("/tmp/smartpitch-inline.js").write_text("\n".join(parser.parts), encoding="utf-8")
+          PY
+          node --check /tmp/smartpitch-inline.js
