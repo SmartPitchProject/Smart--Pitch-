@@ -319,11 +319,40 @@
       $("downloadsGrid").querySelectorAll("button[data-download-file]").forEach(btn=>btn.addEventListener("click",()=>{
         const file=btn.dataset.downloadFile;
         const url="/api/jobs/"+jobId+"/files/"+encodeURIComponent(file);
-        // Open PDFs inline in Chrome's built-in PDF viewer to avoid external download-manager interception.
+
         if(file.toLowerCase().endsWith(".pdf")){
-          window.open(url+"?inline=1","_blank","noopener");
+          // Open a blank tab synchronously so Chrome does not block it as a popup.
+          // Fetch the PDF as data, then hand Chrome a blob: URL that IDM cannot intercept as a file URL.
+          const viewer=window.open("about:blank","_blank");
+          if(!viewer){
+            alert("Chrome blocked the PDF tab. Allow pop-ups for 127.0.0.1 and try again.");
+            return;
+          }
+          viewer.document.title="Smart Pitch PDF report";
+          viewer.document.body.innerHTML='<p style="font:16px Arial;padding:24px">Loading Smart Pitch report…</p>';
+          (async()=>{
+            try{
+              const response=await fetch(url,{cache:"no-store"});
+              if(!response.ok)throw new Error("PDF request failed: HTTP "+response.status);
+              const buffer=await response.arrayBuffer();
+              if(buffer.byteLength<1000)throw new Error("The PDF response is empty or incomplete.");
+              const signature=new TextDecoder().decode(buffer.slice(0,5));
+              if(signature!=="%PDF-")throw new Error("The server response is not a valid PDF file.");
+              const pdfUrl=URL.createObjectURL(new Blob([buffer],{type:"application/pdf"}));
+              if(!viewer.closed)viewer.location.replace(pdfUrl);
+            }catch(error){
+              if(!viewer.closed){
+                viewer.document.body.innerHTML="";
+                const message=viewer.document.createElement("pre");
+                message.style.cssText="white-space:pre-wrap;font:14px Arial;padding:24px;color:#a11";
+                message.textContent="Could not open the PDF report.\n"+error.message;
+                viewer.document.body.appendChild(message);
+              }
+            }
+          })();
           return;
         }
+
         // Stream other files directly without buffering large videos in a JavaScript Blob.
         window.location.assign(url);
       }));
