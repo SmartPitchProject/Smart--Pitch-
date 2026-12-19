@@ -15,7 +15,6 @@ import tempfile, os, zipfile, hashlib, json
 from pathlib import Path
 from sklearn.cluster import KMeans
 from ultralytics import YOLO
-from deep_sort_realtime.deepsort_tracker import DeepSort
 import colab_engine
 from streamlit_image_coordinates import streamlit_image_coordinates
 import matplotlib.pyplot as plt
