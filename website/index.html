@@ -318,8 +318,14 @@
       $("downloadsGrid").innerHTML=order.filter(k=>files[k]).map(k=>'<button class="download" type="button" data-download-file="'+escapeHtml(files[k])+'"><span>'+names[k]+'</span><small>Download ↓</small></button>').join("");
       $("downloadsGrid").querySelectorAll("button[data-download-file]").forEach(btn=>btn.addEventListener("click",()=>{
         const file=btn.dataset.downloadFile;
-        // Navigate directly to the attachment endpoint; avoid buffering large videos in a JS Blob.
-        window.location.assign("/api/jobs/"+jobId+"/files/"+encodeURIComponent(file));
+        const url="/api/jobs/"+jobId+"/files/"+encodeURIComponent(file);
+        // Open PDFs inline in Chrome's built-in PDF viewer to avoid external download-manager interception.
+        if(file.toLowerCase().endsWith(".pdf")){
+          window.open(url+"?inline=1","_blank","noopener");
+          return;
+        }
+        // Stream other files directly without buffering large videos in a JavaScript Blob.
+        window.location.assign(url);
       }));
       const previewItems=[
         ["team_a_heatmap","Team A · Heatmap"],
