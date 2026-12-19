@@ -272,11 +272,139 @@ async def create_analysis(
     return {"job_id": job_id, "status": "queued"}
 
 
+def rebuild_saved_visuals(output_dir: Path, field_length: float = 105.0, field_width: float = 68.0) -> None:
+    """Recreate missing pitch images and the ZIP from the saved SQLite tracking data; never rerun detection."""
+    database_path = output_dir / "smartpitch.db"
+    if not database_path.is_file():
+        return
+
+    try:
+        import sqlite3
+        import zipfile
+        import numpy as np
+        import pandas as pd
+        import matplotlib.pyplot as plt
+        import colab_engine as engine
+
+        with sqlite3.connect(database_path) as connection:
+            tables = {
+                row[0] for row in connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                ).fetchall()
+            }
+            if "tracking" not in tables:
+                return
+            tracks = pd.read_sql_query("SELECT * FROM tracking", connection)
+            player_metrics = (
+                pd.read_sql_query("SELECT * FROM player_metrics", connection)
+                if "player_metrics" in tables else pd.DataFrame()
+            )
+
+        required_columns = {"frame", "pid", "mx", "my", "team"}
+        if tracks.empty or not required_columns.issubset(tracks.columns):
+            return
+
+        team_by_player = (
+            tracks.groupby("pid")["team"]
+            .agg(lambda values: int(values.mode().iloc[0]))
+            .to_dict()
+        )
+        # save_db stores time_s=frame/fps. Use it to preserve the match's original timing.
+        fps = 25.0
+        if "time_s" in tracks.columns:
+            timed = tracks[(tracks["frame"] > 0) & (tracks["time_s"] > 0)]
+            if not timed.empty:
+                estimate = (timed["frame"] / timed["time_s"]).replace(
+                    [np.inf, -np.inf], np.nan
+                ).dropna()
+                if not estimate.empty and float(estimate.median()) > 0:
+                    fps = float(estimate.median())
+
+        for team_id, filename in ((0, "team_a_heatmap.png"), (1, "team_b_heatmap.png")):
+            path = output_dir / filename
+            if path.is_file():
+                continue
+            player_ids = [pid for pid, team in team_by_player.items() if team == team_id]
+            positions = tracks[tracks["pid"].isin(player_ids)][["mx", "my"]].to_numpy()
+            if len(positions):
+                figure = engine.heat_fig(
+                    positions, float(field_length), float(field_width),
+                    f"Team heatmap - {engine.TEAM_NAME[team_id]}"
+                )
+                figure.savefig(path, dpi=150, facecolor=figure.get_facecolor(), bbox_inches="tight")
+                plt.close(figure)
+
+        # ControlZone can be reconstructed from the saved player coordinates; no video inference is needed.
+        control_path = output_dir / "controlzone.png"
+        timeline_path = output_dir / "territory_timeline.png"
+        if not control_path.is_file() or not timeline_path.is_file():
+            control_data = {"tracks": tracks, "team": team_by_player, "fps": fps}
+            zone = engine.controlzone(control_data, float(field_length), float(field_width))
+            if zone:
+                if not control_path.is_file():
+                    figure = engine.control_fig(zone, float(field_length), float(field_width))
+                    figure.savefig(
+                        control_path, dpi=150, facecolor=figure.get_facecolor(), bbox_inches="tight"
+                    )
+                    plt.close(figure)
+                if not timeline_path.is_file():
+                    axis = zone["timeline"].set_index("time_s")["team_A_share"].plot(
+                        title="Team A territory over time", figsize=(9, 3)
+                    )
+                    axis.figure.savefig(timeline_path, dpi=150, bbox_inches="tight")
+                    plt.close(axis.figure)
+
+        # Restore the six individual player maps used in the original result bundle.
+        if not player_metrics.empty and "pid" in player_metrics.columns:
+            ordered = player_metrics.sort_values(
+                "distance_m", ascending=False
+            ).head(6)
+            for rank, row in enumerate(ordered.itertuples(index=False), start=1):
+                path = output_dir / f"player_heatmap_{rank}.png"
+                if path.is_file():
+                    continue
+                positions = tracks[tracks["pid"] == row.pid][["mx", "my"]].to_numpy()
+                if not len(positions):
+                    continue
+                figure = engine.heat_fig(
+                    positions, float(field_length), float(field_width),
+                    f"Player {row.player} - {row.team}"
+                )
+                figure.savefig(path, dpi=150, facecolor=figure.get_facecolor(), bbox_inches="tight")
+                plt.close(figure)
+
+        zip_path = output_dir / "Smart_Pitch_Colab_Results.zip"
+        if not zip_path.is_file():
+            included = [
+                "annotated.mp4", "report.pdf", "player_metrics.csv", "tracking_log.csv",
+                "smartpitch.db", "team_a_heatmap.png", "team_b_heatmap.png",
+                "controlzone.png", "territory_timeline.png",
+            ]
+            included.extend(
+                f"player_heatmap_{rank}.png" for rank in range(1, 7)
+            )
+            with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
+                for filename in included:
+                    file_path = output_dir / filename
+                    if file_path.is_file():
+                        archive.write(file_path, arcname=filename)
+    except Exception as exc:
+        # Missing optional images must never make the already-saved core results unavailable.
+        print(f"Could not rebuild optional Smart Pitch visuals: {type(exc).__name__}: {exc}", flush=True)
+
+
 def recover_saved_job(job_id: str, existing: dict[str, Any] | None = None) -> dict[str, Any] | None:
     """Rebuild a completed job response from its durable output files after a stale/crashed worker."""
     output_dir = RESULTS_ROOT / job_id
     if not output_dir.is_dir():
         return None
+
+    config = (existing or {}).get("config") or {}
+    rebuild_saved_visuals(
+        output_dir,
+        float(config.get("field_length", 105.0)),
+        float(config.get("field_width", 68.0)),
+    )
 
     artifact_names = {
         "annotated_video": "annotated.mp4",
