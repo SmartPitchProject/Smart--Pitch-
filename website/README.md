@@ -83,3 +83,8 @@ For a temporary development URL, use \`modal serve website/modal_app.py\` instea
 - Modal ASGI web apps: https://modal.com/docs/sdk/py/latest/asgi_app
 - Modal Volumes: https://modal.com/docs/sdk/py/latest/Volume
 - Modal pricing: https://modal.com/pricing
+
+
+## Validation
+
+The `website-check.yml` workflow checks Python syntax for the GPU worker and analysis engine, then extracts and checks the dashboard's inline JavaScript before changes are merged.
