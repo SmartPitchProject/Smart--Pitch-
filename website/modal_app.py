@@ -82,9 +82,9 @@ def analysis_worker(job_id: str, input_path: str, config: dict[str, Any]) -> Non
     import colab_engine
 
     started = utc_now()
+    data_volume.reload()
     output_dir = f"{DATA_ROOT}/results/{job_id}"
     os.makedirs(output_dir, exist_ok=True)
-    data_volume.reload()
     update_job(
         job_id,
         status="running",
