@@ -247,6 +247,24 @@ class PlayerTracker:
         return out
 
 
+def _ensure_easyocr_installed_without_opencv():
+    """Install EasyOCR code only; OpenCV is supplied by the single opencv-python wheel."""
+    try:
+        import easyocr  # noqa: F401
+        return
+    except ModuleNotFoundError as exc:
+        if exc.name != "easyocr":
+            raise
+
+    print("Installing EasyOCR without its duplicate OpenCV wheel...")
+    subprocess.run(
+        [sys.executable, "-m", "pip", "install", "--no-deps", "easyocr==1.7.2"],
+        check=True,
+    )
+    import importlib
+    importlib.invalidate_caches()
+
+
 class JerseyReader:
     """Reads shirt numbers with EasyOCR. Only attempted on big enough players."""
 
@@ -731,6 +749,7 @@ def run_colab_pipeline(video, corners, size, output_dir, seconds=None,
     ocr = None
     if JERSEY_OCR:
         try:
+            _ensure_easyocr_installed_without_opencv()
             ocr = JerseyReader()
             print("Shirt-number reader ready.")
         except Exception as exc:
