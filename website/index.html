@@ -320,53 +320,8 @@
         const file=btn.dataset.downloadFile;
         const url="/api/jobs/"+jobId+"/files/"+encodeURIComponent(file);
 
-        if(file.toLowerCase().endsWith(".pdf")){
-          // Open a blank tab synchronously so Chrome does not block it as a popup.
-          // Fetch the PDF as data, then hand Chrome a blob: URL that IDM cannot intercept as a file URL.
-          const viewer=window.open("about:blank","_blank");
-          if(!viewer){
-            alert("Chrome blocked the PDF tab. Allow pop-ups for 127.0.0.1 and try again.");
-            return;
-          }
-          viewer.document.title="Smart Pitch PDF report";
-          viewer.document.body.innerHTML='<p style="font:16px Arial;padding:24px">Loading Smart Pitch report…</p>';
-          (async()=>{
-            try{
-              const response=await fetch(url,{cache:"no-store"});
-              if(!response.ok)throw new Error("PDF request failed: HTTP "+response.status);
-              const buffer=await response.arrayBuffer();
-              if(buffer.byteLength<1000)throw new Error("The PDF response is empty or incomplete.");
-              const signature=new TextDecoder().decode(buffer.slice(0,5));
-              if(signature!=="%PDF-")throw new Error("The server response is not a valid PDF file.");
-
-              // Use a data URL embedded in an HTML viewer (not a blob:/http PDF navigation).
-              // This prevents download managers from intercepting a separate PDF download request.
-              const bytes=new Uint8Array(buffer);
-              let binary="";
-              const chunkSize=0x8000;
-              for(let offset=0;offset<bytes.length;offset+=chunkSize){
-                binary+=String.fromCharCode.apply(null,bytes.subarray(offset,Math.min(offset+chunkSize,bytes.length)));
-              }
-              const dataUrl="data:application/pdf;base64,"+btoa(binary);
-              if(!viewer.closed){
-                viewer.document.open();
-                viewer.document.write('<!doctype html><html><head><meta charset="utf-8"><title>Smart Pitch Report</title><style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#333}embed{width:100%;height:100%;display:block}</style></head><body><embed type="application/pdf" src="'+dataUrl+'"></body></html>');
-                viewer.document.close();
-              }
-            }catch(error){
-              if(!viewer.closed){
-                viewer.document.body.innerHTML="";
-                const message=viewer.document.createElement("pre");
-                message.style.cssText="white-space:pre-wrap;font:14px Arial;padding:24px;color:#a11";
-                message.textContent="Could not open the PDF report.\n"+error.message;
-                viewer.document.body.appendChild(message);
-              }
-            }
-          })();
-          return;
-        }
-
-        // Stream other files directly without buffering large videos in a JavaScript Blob.
+        // Use the same direct attachment download for PDFs and every other result file.
+        // The backend already streams the original file with Content-Disposition: attachment.
         window.location.assign(url);
       }));
       const previewItems=[
