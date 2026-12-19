@@ -12,12 +12,14 @@ from typing import Any
 import modal
 
 ROOT = Path(__file__).resolve().parents[1]
-DATA_ROOT = "/data"
+UPLOAD_ROOT = "/uploads"
+RESULTS_ROOT = "/results"
 MAX_UPLOAD_BYTES = 2_000_000_000
 ALLOWED_EXTENSIONS = {".mp4", ".mov", ".avi", ".mkv", ".m4v"}
 
 app = modal.App("smart-pitch-web")
-data_volume = modal.Volume.from_name("smart-pitch-data", create_if_missing=True)
+upload_volume = modal.Volume.from_name("smart-pitch-uploads", create_if_missing=True)
+results_volume = modal.Volume.from_name("smart-pitch-results", create_if_missing=True)
 jobs = modal.Dict.from_name("smart-pitch-job-state", create_if_missing=True)
 
 api_image = (
@@ -76,11 +78,11 @@ def update_job(job_id: str, **changes: Any) -> None:
     timeout=60 * 60,
     max_containers=1,
     scaledown_window=120,
-    volumes={DATA_ROOT: data_volume},
+    volumes={UPLOAD_ROOT: upload_volume, RESULTS_ROOT: results_volume},
 )
 def analysis_worker(job_id: str, input_path: str, config: dict[str, Any]) -> None:
     started = utc_now()
-    output_dir = f"{DATA_ROOT}/results/{job_id}"
+    output_dir = f"{RESULTS_ROOT}/{job_id}"
 
     def progress(processed: int, total: int) -> None:
         percent = 0 if total <= 0 else int(round(processed * 100 / total))
@@ -96,7 +98,8 @@ def analysis_worker(job_id: str, input_path: str, config: dict[str, Any]) -> Non
         )
 
     try:
-        data_volume.reload()
+        upload_volume.reload()
+        results_volume.reload()
         os.makedirs(output_dir, exist_ok=True)
         update_job(
             job_id,
@@ -164,7 +167,7 @@ def analysis_worker(job_id: str, input_path: str, config: dict[str, Any]) -> Non
             if os.path.isfile(path):
                 available[key] = filename
 
-        data_volume.commit()
+        results_volume.commit()
         update_job(
             job_id,
             status="completed",
@@ -273,7 +276,7 @@ async def create_analysis(
         raise HTTPException(status_code=400, detail="Invalid pitch corner coordinates.") from exc
 
     job_id = uuid.uuid4().hex
-    upload_dir = Path(DATA_ROOT) / "uploads" / job_id
+    upload_dir = Path(UPLOAD_ROOT) / job_id
     upload_dir.mkdir(parents=True, exist_ok=True)
     target = upload_dir / ("match" + extension)
     uploaded_bytes = 0
@@ -297,7 +300,7 @@ async def create_analysis(
         target.unlink(missing_ok=True)
         raise HTTPException(status_code=400, detail="The uploaded video is empty or invalid.")
 
-    data_volume.commit()
+    upload_volume.commit()
     config = {
         "corners": selected_corners,
         "field_length": float(field_length),
@@ -357,8 +360,8 @@ def get_job_file(job_id: str, filename: str, request: Request) -> FileResponse:
     allowed_files = set((record.get("artifacts") or {}).values())
     if filename not in allowed_files or Path(filename).name != filename:
         raise HTTPException(status_code=404, detail="File not found.")
-    data_volume.reload()
-    path = Path(DATA_ROOT) / "results" / job_id / filename
+    results_volume.reload()
+    path = Path(RESULTS_ROOT) / job_id / filename
     if not path.is_file():
         raise HTTPException(status_code=404, detail="File not found.")
     return FileResponse(path, filename=filename)
@@ -369,7 +372,7 @@ def get_job_file(job_id: str, filename: str, request: Request) -> FileResponse:
     timeout=60 * 10,
     scaledown_window=300,
     max_containers=5,
-    volumes={DATA_ROOT: data_volume},
+    volumes={UPLOAD_ROOT: upload_volume, RESULTS_ROOT: results_volume},
     secrets=[modal.Secret.from_name("smart-pitch-auth")],
 )
 @modal.asgi_app()
