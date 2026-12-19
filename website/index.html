@@ -148,7 +148,7 @@
     const accessKey = () => $("accessToken").value.trim();
     const headers = () => accessKey() ? {"X-SmartPitch-Key": accessKey()} : {};
     function setApi(ok, message){$("apiDot").className = ok ? "dot ok" : "dot";$("apiStatus").textContent = message;}
-    async function checkApi(){try{const r=await fetch("/api/health");if(!r.ok)throw new Error();const d=await r.json();setApi(d.status==="ok","GPU analysis service ready");}catch(e){setApi(false,"Analysis service unavailable");}}
+    async function checkApi(){try{const r=await fetch("/api/health");if(!r.ok)throw new Error();const d=await r.json();setApi(d.status==="ok",d.access_key_configured?"GPU analysis service ready":"GPU service ready · access key setup needed");}catch(e){setApi(false,"Analysis service unavailable");}}
     checkApi();
     document.querySelectorAll(".nav button").forEach(btn=>btn.addEventListener("click",()=>{
       document.querySelectorAll(".nav button").forEach(x=>x.classList.toggle("active",x===btn));
@@ -276,7 +276,11 @@
       $("progressMessage").textContent=data.message||"Processing match footage.";
       $("jobStatus").textContent=(data.status||"queued").replace("_"," ");
       $("progressStage").textContent=(data.stage||"queued").replaceAll("_"," ");
-      $("frameCount").textContent=data.total_frames?("Frame "+(data.current_frame||0)+" of "+data.total_frames):"GPU worker is preparing the analysis.";
+      if(data.total_frames){
+        const done=Number(data.current_frame||0),total=Number(data.total_frames||0),elapsed=Number(data.elapsed_seconds||0);
+        const remaining=done>0&&total>done&&elapsed>0?formatDuration(elapsed*(total/done-1)):null;
+        $("frameCount").textContent="Frame "+done+" of "+total+(remaining?" · about "+remaining+" remaining":"");
+      }else $("frameCount").textContent="GPU worker is preparing the analysis.";
     }
     function renderResults(data,jobId){
       $("progressPanel").style.display="block";$("resultsPanel").style.display="block";
@@ -313,6 +317,7 @@
       $("resultsBadge").textContent=m.analyzed_frames?m.analyzed_frames+" frames processed":"Completed";
       $("progressPanel").scrollIntoView({behavior:"smooth",block:"start"});
     }
+    function formatDuration(seconds){const n=Math.max(0,Math.round(seconds));if(!Number.isFinite(n))return "calculating";const h=Math.floor(n/3600),m=Math.floor((n%3600)/60),s=n%60;return h?h+"h "+m+"m":m?m+"m "+s+"s":s+"s";}
     function escapeHtml(value){return String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
     function readHistory(){try{return JSON.parse(localStorage.getItem(savedJobsKey)||"[]");}catch(e){return [];}}
     function saveHistory(item){const old=readHistory().filter(x=>x.id!==item.id);old.unshift(item);localStorage.setItem(savedJobsKey,JSON.stringify(old.slice(0,25)));$("historyCount").textContent=old.length;}
